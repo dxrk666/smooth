@@ -24,7 +24,7 @@ mod update;
 mod views;
 mod win;
 
-use smooth_platform::{taskbar, util};
+use smooth_platform::{taskbar, touchpad, util};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows::Win32::UI::HiDpi::*;
@@ -102,6 +102,7 @@ fn run(trial: bool) {
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
+        touchpad::restore_windows_swipe();
         guard::start();
         if !how.hands_off {
             install::mend_autostart();
@@ -116,6 +117,7 @@ fn run(trial: bool) {
     }));
     if let Err(e) = app::start(how) {
         taskbar::give_back(PATIENCE);
+        touchpad::restore_windows_swipe();
         install::failed(&e);
         std::process::exit(1);
     }
@@ -129,5 +131,6 @@ fn panicked() -> ! {
     }
     smooth_core::store::finish_writing();
     taskbar::give_back(PATIENCE);
+    touchpad::restore_windows_swipe();
     util::end_process(guard::PANIC)
 }

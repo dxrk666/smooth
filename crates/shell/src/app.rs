@@ -377,6 +377,10 @@ pub struct App {
     /// The windows by when they were used, the last one first. Also those that are in no list right now, because they
     /// are on another virtual desktop.
     pub recent: Vec<isize>,
+    pub touchpad: smooth_core::touchpad::Detector,
+    pub touchpad_on: bool,
+    pub touchpad_switching: bool,
+    pub touchpad_vertical: bool,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -548,6 +552,10 @@ impl App {
             starting: vec![],
             switch_all: vec![],
             recent: vec![],
+            touchpad: smooth_core::touchpad::Detector::default(),
+            touchpad_on: false,
+            touchpad_switching: false,
+            touchpad_vertical: false,
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -2134,6 +2142,7 @@ impl App {
             if self.failed == GIVE_BACK && !self.run.trial {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
+                self.sync_touchpad(false);
                 tray::stop();
                 taskbar::give_back(Duration::ZERO);
             }
@@ -2242,7 +2251,34 @@ impl App {
             self.volume_shown();
         }
     }
-    fn take_keys(&self) {
+    fn sync_touchpad(&mut self, want: bool) {
+        if self.touchpad_on == want {
+            return;
+        }
+        if want {
+            self.touchpad_on = smooth_platform::touchpad::register(self.host, true);
+            if self.touchpad_on {
+                let sup = smooth_platform::touchpad::suppress_windows_swipe();
+                self.st.touchpad_windows_fallback = !sup.ok;
+                self.touchpad_vertical = sup.vertical;
+            } else {
+                self.st.touchpad_windows_fallback = false;
+                self.touchpad_vertical = false;
+            }
+        } else {
+            let _ = smooth_platform::touchpad::register(self.host, false);
+            smooth_platform::touchpad::restore_windows_swipe();
+            self.touchpad_on = false;
+            self.st.touchpad_windows_fallback = false;
+            self.touchpad_vertical = false;
+            if self.touchpad_switching {
+                self.end_switch(true);
+            }
+        }
+        self.touchpad.reset();
+        self.dirty |= topic::VIEW;
+    }
+    fn take_keys(&mut self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game;
         let win_only = !self.run.trial && self.game && g.win_key;
@@ -2265,6 +2301,8 @@ impl App {
         } else {
             keys::stop();
         }
+        // Keep touchpad registered across fullscreen games so Alt-Tabbing doesn't flip registry/COM; `touchpad_frame` guards `self.game`.
+        self.sync_touchpad(!self.run.trial && self.st.cfg.general.alt_tab && self.st.cfg.general.touchpad_switch);
     }
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
@@ -3518,7 +3556,7 @@ impl App {
         let g = |c: &Config| {
             let g = &c.general;
             let hides: Vec<Hide> = self.st.displays.iter().map(|d| c.bar.hide_on(&d.key)).collect();
-            let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key);
+            let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.touchpad_switch, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key);
             (hides, g.replace_taskbar, keys, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.backing)
         };
         if g(&was) != g(&now) {
@@ -3710,6 +3748,7 @@ impl App {
         self.save_now();
         audio::stop_listening();
         keys::stop();
+        self.sync_touchpad(false);
         tray::stop();
         smooth_platform::indicator::stop();
         self.tray_hover.end();

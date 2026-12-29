@@ -1,6 +1,6 @@
 //! A second, tiny process that waits for the first one to end. However that happens, the
 //! Windows taskbar comes back.
-use smooth_platform::{taskbar, util};
+use smooth_platform::{taskbar, touchpad, util};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -51,6 +51,7 @@ pub fn give_back() {
     if let Some(rooms) = rooms {
         rooms.follow_soon();
     }
+    touchpad::restore_windows_swipe();
 }
 
 /// The guard itself.
